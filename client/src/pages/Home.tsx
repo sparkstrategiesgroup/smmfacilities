@@ -5,8 +5,9 @@
  * Now with top-level tabs: Asset Dictionary | Website
  */
 
-import { useState, useMemo, useCallback } from "react";
-import { defaultAssets, CATEGORIES, VERTICALS, createEmptyAsset, type Asset, type AssetCategory, type Vertical, type Assignee, type AssetStatus, type ApprovalStatus } from "@/lib/assets-data";
+import { useState, useMemo, useCallback, useEffect } from "react";
+import { CATEGORIES, VERTICALS, createEmptyAsset, type Asset, type AssetCategory, type Vertical, type Assignee, type AssetStatus, type ApprovalStatus } from "@/lib/assets-data";
+import { fetchAssets, insertAsset, deleteAsset, updateAsset } from "@/lib/assets-api";
 import { AssetDetail } from "@/components/AssetDetail";
 import { AssetListItem } from "@/components/AssetListItem";
 import { HeroBanner } from "@/components/HeroBanner";
@@ -19,7 +20,8 @@ type MainTab = "assets" | "website";
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<MainTab>("assets");
-  const [assets, setAssets] = useState<Asset[]>(defaultAssets);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<AssetCategory | "all">("all");
   const [selectedVertical, setSelectedVertical] = useState<Vertical>("all");
@@ -28,34 +30,56 @@ export default function Home() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
 
+  // Load assets from Supabase on mount.
+  useEffect(() => {
+    let active = true;
+    fetchAssets()
+      .then((data) => { if (active) setAssets(data); })
+      .catch((err) => console.error("Failed to load assets", err))
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  // Optimistic writes below re-fetch from the database if persistence fails,
+  // so the UI always reconciles to the source of truth.
+  const reloadAssets = useCallback(() => {
+    fetchAssets().then(setAssets).catch((err) => console.error("Failed to reload assets", err));
+  }, []);
+
   const handleRemoveAsset = useCallback((assetId: string) => {
     setAssets((prev) => prev.filter((a) => a.id !== assetId));
     if (selectedAssetId === assetId) {
       setSelectedAssetId(null);
     }
-  }, [selectedAssetId]);
+    deleteAsset(assetId).catch((err) => { console.error("Failed to delete asset", err); reloadAssets(); });
+  }, [selectedAssetId, reloadAssets]);
 
   const handleAddAsset = useCallback((newAsset: Asset) => {
     setAssets((prev) => [newAsset, ...prev]);
     setSelectedAssetId(newAsset.id);
     setShowAddForm(false);
-  }, []);
+    insertAsset(newAsset).catch((err) => { console.error("Failed to add asset", err); reloadAssets(); });
+  }, [reloadAssets]);
 
   const handleUpdateAssignee = useCallback((assetId: string, assignee: Assignee) => {
     setAssets((prev) => prev.map((a) => a.id === assetId ? { ...a, assignedTo: assignee } : a));
-  }, []);
+    updateAsset(assetId, { assignedTo: assignee }).catch((err) => { console.error("Failed to update assignee", err); reloadAssets(); });
+  }, [reloadAssets]);
 
   const handleUpdateHours = useCallback((assetId: string, hours: number) => {
     setAssets((prev) => prev.map((a) => a.id === assetId ? { ...a, totalHours: hours } : a));
-  }, []);
+    updateAsset(assetId, { totalHours: hours }).catch((err) => { console.error("Failed to update hours", err); reloadAssets(); });
+  }, [reloadAssets]);
 
   const handleUpdateStatus = useCallback((assetId: string, status: AssetStatus) => {
     setAssets((prev) => prev.map((a) => a.id === assetId ? { ...a, status } : a));
-  }, []);
+    updateAsset(assetId, { status }).catch((err) => { console.error("Failed to update status", err); reloadAssets(); });
+  }, [reloadAssets]);
 
   const handleUpdateApproval = useCallback((assetId: string, approval: ApprovalStatus, notes: string) => {
     setAssets((prev) => prev.map((a) => a.id === assetId ? { ...a, approval, clientNotes: notes } : a));
-  }, []);
+    updateAsset(assetId, { approval, clientNotes: notes }).catch((err) => { console.error("Failed to update approval", err); reloadAssets(); });
+  }, [reloadAssets]);
 
   const totalHours = useMemo(() => assets.reduce((sum, a) => sum + a.totalHours, 0), [assets]);
   const chrisHours = useMemo(() => assets.filter((a) => a.assignedTo === "Chris").reduce((sum, a) => sum + a.totalHours, 0), [assets]);
@@ -350,7 +374,16 @@ export default function Home() {
             <aside className="w-full lg:w-[380px] xl:w-[420px] lg:border-r border-border bg-background overflow-y-auto sidebar-scroll">
               <div className="divide-y divide-border">
                 <AnimatePresence mode="popLayout">
-                  {filteredAssets.length > 0 ? (
+                  {loading ? (
+                    <motion.div
+                      key="loading"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      className="flex items-center justify-center py-16 text-sm text-muted-foreground"
+                    >
+                      Loading assets…
+                    </motion.div>
+                  ) : filteredAssets.length > 0 ? (
                     filteredAssets.map((asset: Asset, index: number) => (
                       <motion.div
                         key={asset.id}

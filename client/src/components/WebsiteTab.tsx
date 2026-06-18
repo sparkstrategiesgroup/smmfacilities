@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { websitePages, PRIORITY_CONFIG, STATUS_CONFIG, type WebsitePage, type CopyElement, type CopyApproval } from "@/lib/website-data";
+import { useEffect, useState } from "react";
+import { PRIORITY_CONFIG, STATUS_CONFIG, type WebsitePage, type CopyElement, type CopyApproval } from "@/lib/website-data";
+import { fetchWebsitePages, updateCopyElement } from "@/lib/website-api";
 import { Globe, ChevronRight, AlertTriangle, FileText, ArrowRight, ExternalLink, ThumbsUp, ThumbsDown, MessageSquare, Clock } from "lucide-react";
 
 function PriorityBadge({ priority }: { priority: string }) {
@@ -245,8 +246,29 @@ function PageSidebar({ pages, selectedId, onSelect }: { pages: WebsitePage[]; se
 }
 
 export default function WebsiteTab() {
-  const [pages, setPages] = useState(websitePages);
-  const [selectedPageId, setSelectedPageId] = useState(pages[0].id);
+  const [pages, setPages] = useState<WebsitePage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedPageId, setSelectedPageId] = useState<string>("");
+
+  // Load pages + copy elements from Supabase on mount.
+  useEffect(() => {
+    let active = true;
+    fetchWebsitePages()
+      .then((data) => {
+        if (!active) return;
+        setPages(data);
+        setSelectedPageId((cur) => cur || data[0]?.id || "");
+      })
+      .catch((err) => console.error("Failed to load website pages", err))
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  // Re-fetch from the database if an optimistic write fails.
+  const reloadPages = () => {
+    fetchWebsitePages().then(setPages).catch((err) => console.error("Failed to reload website pages", err));
+  };
+
   const selectedPage = pages.find((p) => p.id === selectedPageId) || pages[0];
 
   // Summary stats
@@ -262,38 +284,46 @@ export default function WebsiteTab() {
     0
   );
 
-  const handleApprove = (elementId: string) => {
+  const setElementLocally = (elementId: string, patch: Partial<CopyElement>) => {
     setPages((prev) =>
       prev.map((page) => ({
         ...page,
         elements: page.elements.map((el) =>
-          el.id === elementId ? { ...el, approval: "approved" as CopyApproval } : el
+          el.id === elementId ? { ...el, ...patch } : el
         ),
       }))
     );
+  };
+
+  const handleApprove = (elementId: string) => {
+    setElementLocally(elementId, { approval: "approved" as CopyApproval });
+    updateCopyElement(elementId, { approval: "approved" }).catch((err) => { console.error("Failed to approve copy", err); reloadPages(); });
   };
 
   const handleDeny = (elementId: string) => {
-    setPages((prev) =>
-      prev.map((page) => ({
-        ...page,
-        elements: page.elements.map((el) =>
-          el.id === elementId ? { ...el, approval: "denied" as CopyApproval } : el
-        ),
-      }))
-    );
+    setElementLocally(elementId, { approval: "denied" as CopyApproval });
+    updateCopyElement(elementId, { approval: "denied" }).catch((err) => { console.error("Failed to deny copy", err); reloadPages(); });
   };
 
   const handleUpdateNotes = (elementId: string, notes: string) => {
-    setPages((prev) =>
-      prev.map((page) => ({
-        ...page,
-        elements: page.elements.map((el) =>
-          el.id === elementId ? { ...el, clientNotes: notes } : el
-        ),
-      }))
-    );
+    setElementLocally(elementId, { clientNotes: notes });
+    updateCopyElement(elementId, { clientNotes: notes }).catch((err) => { console.error("Failed to update notes", err); reloadPages(); });
   };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
+        Loading website copy…
+      </div>
+    );
+  }
+  if (!selectedPage) {
+    return (
+      <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
+        No website pages yet.
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col h-full">

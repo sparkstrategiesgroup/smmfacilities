@@ -14,6 +14,7 @@
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.updated_at = now();
@@ -24,6 +25,7 @@ $$;
 -- ── assets ──────────────────────────────────────────────────────────────────
 create table if not exists public.assets (
   id            text primary key,
+  position      integer not null default 0,
   name          text   not null default '',
   description   text   not null default '',
   category      text   not null check (category in ('cvpa','template','brand','logo','website','social','audit')),
@@ -57,6 +59,7 @@ create trigger assets_set_updated_at
 -- ── website_pages ───────────────────────────────────────────────────────────
 create table if not exists public.website_pages (
   id          text primary key,
+  position    integer not null default 0,
   page_name   text not null default '',
   url         text not null default '',
   description text not null default '',

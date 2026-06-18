@@ -1,11 +1,15 @@
 /**
  * Generates supabase/seed.sql from the app's existing static data so the new
- * Supabase database starts with the same 23 assets and website-copy entries.
+ * Supabase database starts with the same 22 assets and website-copy entries.
  *
  * Run:  pnpm seed:gen
- * Then apply supabase/seed.sql to the database (via the Supabase MCP, SQL editor,
- * or `supabase db ...`). Inserts use `on conflict (id) do nothing`, so it is
- * safe to re-run.
+ * The resulting supabase/seed.sql can be applied via the Supabase SQL editor,
+ * `supabase db` tooling, or the Supabase MCP. Inserts use
+ * `on conflict (id) do nothing`, so it is safe to re-run. `position` preserves
+ * the original display order.
+ *
+ * (See also scripts/seed-db.ts / `pnpm seed` for a direct upsert that needs
+ * network access to the Supabase host.)
  */
 import { writeFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -41,13 +45,14 @@ const lines: string[] = [
   "-- ── assets ──────────────────────────────────────────────────────────────",
 ];
 
-for (const a of defaultAssets) {
+defaultAssets.forEach((a, i) => {
   const cols =
-    "id, name, description, category, vertical, size, dimensions, format, " +
+    "id, position, name, description, category, vertical, size, dimensions, format, " +
     "where_to_use, dropbox_link, tags, last_updated, status, assigned_to, " +
     "total_hours, approval, client_notes";
   const vals = [
     q(a.id),
+    num(i),
     q(a.name),
     q(a.description),
     q(a.category),
@@ -68,14 +73,14 @@ for (const a of defaultAssets) {
   lines.push(
     `insert into public.assets (${cols}) values (${vals}) on conflict (id) do nothing;`,
   );
-}
+});
 
 lines.push("", "-- ── website_pages + copy_elements ───────────────────────────────────────");
 
-for (const p of websitePages) {
+websitePages.forEach((p, pi) => {
   lines.push(
-    `insert into public.website_pages (id, page_name, url, description) values ` +
-      `(${[q(p.id), q(p.pageName), q(p.url), q(p.description)].join(", ")}) ` +
+    `insert into public.website_pages (id, position, page_name, url, description) values ` +
+      `(${[q(p.id), num(pi), q(p.pageName), q(p.url), q(p.description)].join(", ")}) ` +
       `on conflict (id) do nothing;`,
   );
   p.elements.forEach((e, i) => {
@@ -101,7 +106,7 @@ for (const p of websitePages) {
       `insert into public.copy_elements (${cols}) values (${vals}) on conflict (id) do nothing;`,
     );
   });
-}
+});
 
 lines.push("", "commit;", "");
 
