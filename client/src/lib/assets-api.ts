@@ -74,8 +74,18 @@ export async function insertAsset(asset: Asset): Promise<Asset> {
 }
 
 export async function deleteAsset(id: string): Promise<void> {
-  const { error } = await supabase.from("assets").delete().eq("id", id);
+  // `.select()` makes the delete return the removed rows, so we can detect a
+  // silent no-op (0 rows) — e.g. the id doesn't exist or RLS blocked it. Without
+  // this, Supabase reports no error and the UI would falsely look like it worked.
+  const { data, error } = await supabase
+    .from("assets")
+    .delete()
+    .eq("id", id)
+    .select("id");
   if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error(`deleteAsset: no row deleted for id "${id}" (not found or blocked by RLS)`);
+  }
 }
 
 /** Persist an edit to the mutable fields used by the UI. */
