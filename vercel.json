@@ -2,5 +2,8 @@
   "installCommand": "pnpm install --no-frozen-lockfile",
   "buildCommand": "vite build",
   "outputDirectory": "dist/public",
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "redirects": [
+    { "source": "/", "destination": "https://hub.sparkos.us/smm/", "permanent": false },
+    { "source": "/:path*", "destination": "https://hub.sparkos.us/smm/", "permanent": false }
+  ]
 }
